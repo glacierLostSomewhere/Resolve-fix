@@ -2,6 +2,7 @@
 #import <objc/runtime.h>
 
 static const CGFloat kVirtualHeight = 744.0;
+static BOOL gPicker = NO;
 
 static CGSize RealSize(void) {
     UIScreen *s = UIScreen.mainScreen;
@@ -12,6 +13,7 @@ static CGSize RealSize(void) {
 
 static CGSize VirtualSize(void) {
     CGSize r = RealSize();
+    if (gPicker) return r;
     return CGSizeMake(round(kVirtualHeight * r.width / r.height), kVirtualHeight);
 }
 
@@ -24,9 +26,30 @@ static void Fit(UIWindow *w) {
     w.transform = CGAffineTransformMakeScale(k, k);
 }
 
+static void FitAll(void) {
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+        if (![s isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *w in ((UIWindowScene *)s).windows) {
+            Fit(w);
+            [w layoutIfNeeded];
+        }
+    }
+}
+
 static void Replace(Class c, SEL sel, id block) {
     Method m = class_getInstanceMethod(c, sel);
     class_replaceMethod(c, sel, imp_implementationWithBlock(block), method_getTypeEncoding(m));
+}
+
+static void Watch(NSString *name, SEL sel, BOOL open) {
+    Class c = NSClassFromString(name);
+    if (!c) return;
+    void (*orig)(id, SEL, BOOL) = (void (*)(id, SEL, BOOL))method_getImplementation(class_getInstanceMethod(c, sel));
+    Replace(c, sel, ^(id vc, BOOL animated) {
+        gPicker = open;
+        FitAll();
+        orig(vc, sel, animated);
+    });
 }
 
 __attribute__((constructor)) static void Init(void) {
@@ -48,4 +71,8 @@ __attribute__((constructor)) static void Init(void) {
         object:nil queue:nil usingBlock:^(NSNotification *n) {
             Fit((UIWindow *)n.object);
         }];
+    for (NSString *name in @[@"UIDocumentPickerViewController", @"PHPickerViewController"]) {
+        Watch(name, @selector(viewWillAppear:), YES);
+        Watch(name, @selector(viewDidDisappear:), NO);
+    }
 }
