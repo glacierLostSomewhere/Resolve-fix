@@ -76,3 +76,29 @@ __attribute__((constructor)) static void Init(void) {
         Watch(name, @selector(viewDidDisappear:), NO);
     }
 }
+__attribute__((constructor)) static void FixPicker(void) {
+    Class c = UIDocumentPickerViewController.class;
+
+    SEL two = NSSelectorFromString(@"initForOpeningContentTypes:asCopy:");
+    void *(*origTwo)(void *, SEL, NSArray *, BOOL) =
+        (void *(*)(void *, SEL, NSArray *, BOOL))method_getImplementation(class_getInstanceMethod(c, two));
+    Replace(c, two, ^void *(void *me, NSArray *types, BOOL asCopy) {
+        BOOL folder = [[types valueForKey:@"identifier"] containsObject:@"public.folder"];
+        return origTwo(me, two, types, folder ? asCopy : YES);
+    });
+
+    SEL one = NSSelectorFromString(@"initForOpeningContentTypes:");
+    void *(*newTwo)(void *, SEL, NSArray *, BOOL) =
+        (void *(*)(void *, SEL, NSArray *, BOOL))method_getImplementation(class_getInstanceMethod(c, two));
+    Replace(c, one, ^void *(void *me, NSArray *types) {
+        return newTwo(me, two, types, NO);
+    });
+
+    SEL old = NSSelectorFromString(@"initWithDocumentTypes:inMode:");
+    void *(*origOld)(void *, SEL, NSArray *, NSUInteger) =
+        (void *(*)(void *, SEL, NSArray *, NSUInteger))method_getImplementation(class_getInstanceMethod(c, old));
+    Replace(c, old, ^void *(void *me, NSArray *types, NSUInteger mode) {
+        BOOL folder = [types containsObject:@"public.folder"];
+        return origOld(me, old, types, (mode == 1 && !folder) ? 0 : mode);
+    });
+}
